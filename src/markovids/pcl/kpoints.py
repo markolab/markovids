@@ -672,8 +672,7 @@ class SlidingWindowTemporalRegularization:
             end = min(start + self.window_size, n_frames)
 
             # Process window
-            #TODO we don't use window_conf here?
-            window_result, window_conf = self.base_regularizer.optimize_trajectory(
+            window_result, _ = self.base_regularizer.optimize_trajectory(
                 observations[start:end], confidences[start:end], mask[start:end],
                 max_gap_fill=max_gap_fill,
             )
