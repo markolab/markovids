@@ -140,8 +140,6 @@ def test_should_use_minimum_confidence_when_no_valid_mask_entry_exists():
 
 
 @pytest.mark.parametrize("frames", [3, 13])
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=TypeError, reason='sliding optimizer does not accept or forward max_gap_fill')
 def test_should_blend_overlapping_windows_when_regularizing_long_sequences(monkeypatch, frames):
     regularizer = kp.SlidingWindowTemporalRegularization(window_size=6, overlap=4)
     points = np.repeat(np.arange(frames, dtype=float)[:, None], 3, axis=1)
@@ -378,8 +376,6 @@ def test_should_forward_gap_limit_when_smoothing_all_keypoints(monkeypatch):
     constructor.assert_called_with(fps=30)
 
 
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=TypeError, reason='smooth_all_keypoints passes max_gap_fill to a sliding optimizer that does not accept it')
 def test_should_support_sliding_windows_when_smoothing_long_sequences():
     points = np.ones((5001, 1, 3))
     scores = np.ones((5001, 1))
@@ -388,8 +384,6 @@ def test_should_support_sliding_windows_when_smoothing_long_sequences():
     assert confidence.shape == scores.shape
 
 
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason='smooth_all_keypoints ignores sliding_window_threshold and uses a hardcoded 5000 frames')
 def test_should_use_custom_threshold_when_selecting_sliding_smoother(monkeypatch):
     points = np.ones((4, 1, 3))
     scores = np.ones((4, 1))

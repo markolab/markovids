@@ -7,7 +7,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 from markovids.pcl.post_processing import KeypointPostProcessor, PostProcessingConfig
 
 
-@pytest.mark.parametrize("gap_length", [0, 2, pytest.param(12, marks=[pytest.mark.known_bug, pytest.mark.xfail(strict=True, raises=AssertionError, reason="Final smoothing expands the long missing-data gap")])])
+@pytest.mark.parametrize("gap_length", [0, 2, 12])
 def test_default_pipeline_preserves_rigid_motion_and_handles_missing_observations(gap_length):
     names = ["tail_tip", "unused", "body", "snout", "back_top", "back_bottom"]
     selected = ["body", "snout", "tail_tip", "back_top", "back_bottom"]

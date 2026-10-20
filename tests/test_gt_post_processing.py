@@ -178,11 +178,8 @@ def test_should_leave_long_gaps_missing_when_they_exceed_fill_limits(stages, sta
     assert_array_equal(np.isnan(points).any(axis=-1), held)
 
 
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="Final smoothing spreads NaNs into valid observations")
 def test_should_preserve_observations_when_final_smoothing_meets_a_missing_ground_truth_frame(gt_fixture):
     raw = gt_fixture.gt_merged_raw.astype("float64")
     params = gt_fixture.config["post_processing"]["post_align_sgolay"]
     smoothed = apply_final_smoothing(raw, gt_fixture.node_names, **params)
-    # measured: 1 missing keypoint-frame becomes 13 with the configured 11-frame window
     assert_array_equal(np.isnan(smoothed), np.isnan(raw))

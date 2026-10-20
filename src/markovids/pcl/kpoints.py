@@ -634,7 +634,11 @@ class SlidingWindowTemporalRegularization:
         self.base_regularizer = TemporalRegularization(fps, lambda_velocity, lambda_accel, lambda_jerk, lambda_snap)
 
     def optimize_trajectory(
-        self, observations: np.ndarray, confidences: np.ndarray, mask: Optional[np.ndarray] = None
+        self,
+        observations: np.ndarray,
+        confidences: np.ndarray,
+        mask: Optional[np.ndarray] = None,
+        max_gap_fill: int = 10,
     ) -> Tuple[np.ndarray, np.ndarray]:
         """
         Process trajectory in sliding windows.
@@ -643,6 +647,7 @@ class SlidingWindowTemporalRegularization:
             observations: (n_frames, n_dims) array
             confidences: (n_frames,) array
             mask: Optional (n_frames,) boolean array
+            max_gap_fill: Maximum gap size to fill in each window (frames).
 
         Returns:
             Tuple of (optimized_trajectory, propagated_confidences)
@@ -653,7 +658,9 @@ class SlidingWindowTemporalRegularization:
 
         # If small enough, process directly
         if n_frames <= self.window_size:
-            return self.base_regularizer.optimize_trajectory(observations, confidences, mask)
+            return self.base_regularizer.optimize_trajectory(
+                observations, confidences, mask, max_gap_fill=max_gap_fill
+            )
 
         # Process in windows
         optimized = np.zeros_like(observations)
@@ -667,7 +674,8 @@ class SlidingWindowTemporalRegularization:
             # Process window
             #TODO we don't use window_conf here?
             window_result, window_conf = self.base_regularizer.optimize_trajectory(
-                observations[start:end], confidences[start:end], mask[start:end]
+                observations[start:end], confidences[start:end], mask[start:end],
+                max_gap_fill=max_gap_fill,
             )
 
             # Create blending weights
@@ -1854,7 +1862,7 @@ def smooth_all_keypoints(
         use_conf[np.isnan(use_conf)] = 0
         use_mask = ~np.isnan(use_trajectory[:, 0])
 
-        if use_sliding_window and n_frames > 5000:
+        if use_sliding_window and n_frames > sliding_window_threshold:
             regularizer = SlidingWindowTemporalRegularization(**kwargs)
         else:
             regularizer = TemporalRegularization(**kwargs)

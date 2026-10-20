@@ -194,7 +194,7 @@ def pcl_to_pxl_coords(
     fy = intrinsic_matrix[1, 1]
 
     if post_scale is not None:
-        points *= post_scale
+        xyz = xyz * post_scale
 
     x = xyz[:, 0]
     y = xyz[:, 1]
@@ -210,7 +210,7 @@ def pcl_to_pxl_coords(
         u = x
         v = y
 
-    z *= z_scale
+    z = z * z_scale
 
     return u, v, z
 

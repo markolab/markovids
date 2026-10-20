@@ -40,8 +40,6 @@ def test_should_reduce_noise_when_smoothing_a_constant_trajectory():
 
 
 @pytest.mark.parametrize("name", ["body", "snout", "tail_tip"])
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason='final Savitzky-Golay smoothing spreads NaNs into observed frames')
 def test_should_smooth_observed_runs_without_spreading_or_crossing_nan_gaps(name):
     data = np.full((15, 1, 3), 10.0)
     data[7, 0, 0] = np.nan
@@ -49,7 +47,7 @@ def test_should_smooth_observed_runs_without_spreading_or_crossing_nan_gaps(name
     # Include boundary gaps and runs shorter than the filter window.
     data[:, 0, 1] = np.nan
     data[1, 0, 1] = 20.0
-    data[10:12, 0, 1] = 30.0
+    data[10:12, 0, 1] = [30.0, 40.0]
     original = data.copy()
 
     result = pp.apply_final_smoothing(data, [name])
@@ -58,6 +56,17 @@ def test_should_smooth_observed_runs_without_spreading_or_crossing_nan_gaps(name
     assert_allclose(result, original, equal_nan=True)
     assert_array_equal(data, original)
     assert not np.shares_memory(result, data)
+
+
+@pytest.mark.parametrize("name, frames", [("snout", 5), ("tail_tip", 5), ("body", 7)])
+def test_should_smooth_when_run_length_equals_filter_window(name, frames):
+    data = np.full((frames, 1, 3), 10.0)
+    data[frames // 2, 0, 0] = 30.0
+
+    result = pp.apply_final_smoothing(data, [name])
+
+    assert 10 < result[frames // 2, 0, 0] < 30
+    assert_allclose(result[:, 0, 1:], 10)
 
 
 def test_should_raise_filter_error_when_polynomial_order_is_invalid():

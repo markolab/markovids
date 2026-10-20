@@ -79,8 +79,6 @@ def test_should_reverse_height_shift_when_converting_cloud_to_pixels(intrinsics)
     assert_allclose(result, ([2], [3], [12]))
 
 
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=UnboundLocalError, reason='pcl_to_pxl_coords scales undefined points instead of its input coordinates')
 def test_should_scale_cloud_coordinates_when_post_scale_is_supplied(intrinsics):
     points = np.array([[1., 1, 2]])
     original = points.copy()
