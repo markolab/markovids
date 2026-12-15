@@ -2,6 +2,8 @@ import cv2
 import numpy as np
 from tqdm.auto import tqdm
 
+from .track import get_largest_cc
+
 
 def im_moment_features(IM):
     """
@@ -79,7 +81,9 @@ def get_frame_features(
         frame_mask = frames[i, ...] > frame_threshold
 
         if use_cc:
-            cc_mask = get_largest_cc((frames[[i], ...] > mask_threshold).astype("uint8")).squeeze()
+            cc_mask = get_largest_cc((frames[i] > mask_threshold).astype("uint8"))
+            if cc_mask is None:
+                continue
             frame_mask = np.logical_and(cc_mask, frame_mask)
 
         if has_mask:

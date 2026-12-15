@@ -147,9 +147,11 @@ class MP4WriterPreview:
             self.pipe.stdin.write(_tmp_frame.tobytes())
 
     def close(self):
-        self.pipe.stdin.close()
-        self.pipe.wait()
-        return None
+        if self.pipe is not None:
+            try:
+                self.pipe.stdin.close()
+            finally:
+                self.pipe.wait()
 
 
 class AviWriter:
@@ -164,6 +166,7 @@ class AviWriter:
         threads=6,
         slices=25,
         slicecrc=1,
+        prepend_args=None
     ):
         ext = os.path.splitext(filepath)[1]
         if ext != ".avi":
@@ -178,6 +181,7 @@ class AviWriter:
         self.frame_size = frame_size
         self.dtype = dtype
         self.pipe = None
+        self.prepend_args = prepend_args
 
     def open(self):
         command = [
@@ -206,10 +210,15 @@ class AviWriter:
             str(self.slicecrc),
             "-r",
             str(self.fps),
-            self.filepath,
+            f"'{self.filepath}'",
         ]
 
-        self.pipe = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.STDOUT)
+        
+        full_cmd = " ".join(command)
+        if self.prepend_args is not None:
+            full_cmd = f"{self.prepend_args} ; {full_cmd}"
+
+        self.pipe = subprocess.Popen(full_cmd, shell=True, stdin=subprocess.PIPE, stderr=subprocess.STDOUT, executable='/bin/bash')
 
     def write_frames(self, frames, progress_bar=True):  # may need to enforce endianness...
         if self.pipe is None:
@@ -270,18 +279,14 @@ class RawFileReader:
     def get_frames(self, frame_range=None):
         if self.file_object is None:
             self.open()
-        if frame_range is None:
-            # if frames is None load everything
-            seek_point = 0
-            read_points = self.nframes
-            dims = (self.nframes, self.frame_size[1], self.frame_size[0])
-        elif isinstance(frame_range, tuple):
-            # if it's a tuple, assume it's left_edge, right_edge, turn into range
-            use_range = frame_range
-            use_range[1] = min(use_range[1], self.nframes)
-            seek_point = use_range[0] * self.bytes_per_frame
-            read_points = use_range[1] * self.npixels
-            dims = ((use_range[1] - use_range[0]) + 1, self.frame_size[1], self.frame_size[0])
+        if frame_range is None or isinstance(frame_range, tuple):
+            # Tuple endpoints are inclusive and clipped to the available frames.
+            start, end = (0, self.nframes - 1) if frame_range is None else frame_range
+            start = min(max(0, start), self.nframes)
+            count = max(0, min(end, self.nframes - 1) - start + 1)
+            seek_point = start * self.bytes_per_frame
+            read_points = count * self.npixels
+            dims = (count, self.frame_size[1], self.frame_size[0])
         elif isinstance(frame_range, (int, np.integer)):
             seek_point = frame_range * self.bytes_per_frame
             read_points = self.npixels
@@ -497,14 +502,16 @@ class AviReader:
         threads=None,
         intrinsic_matrix=None,
         distortion_coeffs=None,
+        prepend_args=None,
         **kwargs,
     ):
         self.filepath = filepath
         self.threads = threads
         self.intrinsic_matrix = intrinsic_matrix
         self.distortion_coeffs = distortion_coeffs
+        self.prepend_args = prepend_args
         self.get_file_info()
-
+        
     def open(self):
         pass
 
@@ -520,11 +527,19 @@ class AviReader:
             "stream=width,height,pix_fmt,r_frame_rate,bits_per_raw_sample,nb_frames",
             "-of",
             "default=noprint_wrappers=1:nokey=1",
-            self.filepath,
+            f'"{self.filepath}"',
             "-sexagesimal",
         ]
 
-        ffmpeg = subprocess.Popen(command, stderr=subprocess.PIPE, stdout=subprocess.PIPE)
+        # activate = "source ~/conda_activate"
+        ffprobe_cmd = " ".join(command)
+        
+        if self.prepend_args is None:
+            full_cmd = ffprobe_cmd
+        else:
+            full_cmd = f"{self.prepend_args} ; {ffprobe_cmd}"
+
+        ffmpeg = subprocess.Popen(full_cmd, shell=True, stderr=subprocess.PIPE, stdout=subprocess.PIPE, executable='/bin/bash')
         out, err = ffmpeg.communicate()
         if err:
             print(err)
@@ -532,8 +547,8 @@ class AviReader:
         self.frame_size = (int(out[0]), int(out[1]))
         self.pixel_format = out[2]
         self.fps = float(out[3].split("/")[0]) / float(out[3].split("/")[1])
-        self.bit_depth = int(out[4])
-        self.nframes = int(out[5])
+        self.bit_depth = int(out[4]) if out[4] != "N/A" else 8 # TODO we will just default to 8 for now
+        self.nframes = int(out[5]) if out[5] != "N/A" else 200000 # TODO better handling
 
         if self.bit_depth == 16:
             self.dtype = np.dtype("<u2")
@@ -631,12 +646,12 @@ class AviReader:
                "-threads",
                 str(self.threads),
                 "-i", 
-                self.filepath, 
+                f'"{self.filepath}"', 
             ]
         else:
             input_opts1 = [
                 "-i", 
-                self.filepath, 
+                f'"{self.filepath}"', 
             ]
 
         command = (
@@ -659,7 +674,16 @@ class AviReader:
             ]
         )
 
-        pipe = subprocess.Popen(command, stderr=subprocess.PIPE, stdout=subprocess.PIPE)
+        # activate = "source ~/conda_activate"
+        ffprobe_cmd = " ".join(command)
+
+        if self.prepend_args is None:
+            full_cmd = ffprobe_cmd
+        else:
+            full_cmd = f"{self.prepend_args} ; {ffprobe_cmd}"
+        # full_cmd = f"{activate} ; {ffprobe_cmd}"
+
+        pipe = subprocess.Popen(full_cmd, stderr=subprocess.PIPE, shell=True, stdout=subprocess.PIPE, executable='/bin/bash')
         out, err = pipe.communicate()
         if err:
             print("error", err)
@@ -780,6 +804,14 @@ def fill_timestamps(
     # new_timestamps.index = range(len(new_timestamps))  # should be contiguous anyhow...
     new_timestamps["frame_index"] = new_timestamps["frame_index"].astype("Int32")
 
+
+    # TODO Drop last row if timestamp is NaN; is last frame is NaN, then
+    # it passes previous checks and doesn't interpolate
+    # 
+    # May not be a common enough issue, but if last
+    if pd.isna(new_timestamps[use_timestamp_field].iloc[-1]):
+        new_timestamps = new_timestamps.iloc[:-1]
+
     return new_timestamps
 
 
@@ -878,6 +910,17 @@ def read_timestamps_multicam(
         ts[_cam]["frame_id"] = ts[_cam]["frame_id"].astype("Int32")
         ts[_cam]["frame_index"] = ts[_cam]["frame_index"].astype("Int32")
 
+    if len(cameras) == 1:
+        use_cam = cameras[0]
+        ts = ts[use_cam]
+        ts["device_timestamp_ref"] = ts["device_timestamp"] - ts["device_timestamp"].iat[0]
+        cols = ts.columns
+        # only rename columns that are not use_timestamp_field
+        cols = pd.MultiIndex.from_tuples([(use_cam, _col) for _col in cols])
+        cols = [_col if _col[1] != use_timestamp_field else _col[1] for _col in cols]
+        ts.columns = cols
+        return ts
+    
     # find a common frame id after burn_in frames
     # here, we assume the first 100-200 frames may have
     # initialization issues typical with machine vision cams
@@ -1023,7 +1066,8 @@ def pseudocolor_frames(
     np.ndarray
         Colored images, shape (H, W, 3) or (N, H, W, 3), dtype=uint8 (BGR).
     """
-    if stack.ndim == 2:
+    single_image = stack.ndim == 2
+    if single_image:
         stack = stack[None, ...]  # add frame axis
 
     if not isinstance(cmap, int):
@@ -1046,7 +1090,7 @@ def pseudocolor_frames(
 
     # Apply colormap frame by frame
     colored = [cv2.applyColorMap(frame, use_cmap) for frame in norm]
-    return colored[0] if len(colored) == 1 else np.stack(colored, axis=0)[..., ::-1]
+    return colored[0] if single_image else np.stack(colored, axis=0)[..., ::-1]
 
 
 # def pseudocolor_frames(frames, vmin=0, vmax=100, cmap=plt.get_cmap("turbo")):
@@ -1112,8 +1156,10 @@ def get_bground(
     reader.close()
 
     if valid_range is not None:
-        bground_frames[bground_frames < valid_range[0]] = np.nan
-        bground_frames[bground_frames > valid_range[1]] = np.nan
+        if valid_range[0] is not None:
+            bground_frames[bground_frames < valid_range[0]] = np.nan
+        if valid_range[1] is not None:
+            bground_frames[bground_frames > valid_range[1]] = np.nan
     bground = agg_func(bground_frames, axis=0)
 
     if valid_range is not None and interpolate_invalid:
