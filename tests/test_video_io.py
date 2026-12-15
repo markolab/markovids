@@ -146,17 +146,14 @@ def test_should_reject_unknown_selection_when_reading_raw_frames(raw_reader):
     assert error.value is not None
 
 
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=ValueError, reason='RawFileReader counts frames rather than pixels when reading the entire file')
 def test_should_read_all_raw_frames_when_selection_is_none(raw_reader):
     reader, frames, _ = raw_reader
     result = reader.get_frames()
     assert_array_equal(result, frames)
 
 
-@pytest.mark.parametrize("selection, expected", [((1, 2), slice(1, 3)), ((1, 20), slice(1, 4))])
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=TypeError, reason='RawFileReader mutates an immutable tuple; interval counts and bounds also need correction')
+@pytest.mark.parametrize("selection, expected", [((1, 2), slice(1, 3)), ((1, 20), slice(1, 4)),
+    ((2, 2), slice(2, 3)), ((-3, 0), slice(0, 1)), ((9, 12), slice(4, 4)), ((3, 1), slice(0, 0))])
 def test_should_read_interval_when_raw_frame_selection_is_a_tuple(raw_reader, selection, expected):
     reader, frames, _ = raw_reader
     result = reader.get_frames(selection)
@@ -384,7 +381,7 @@ def test_should_list_available_colormaps_when_unknown_name_is_supplied():
     assert "TURBO" in str(error.value)
 
 
-@pytest.mark.parametrize("stack", [np.zeros((3, 4)), np.zeros((2, 3, 4)), np.array([[[-1., 0, 2], [0, 1, 3]]] * 2)])
+@pytest.mark.parametrize("stack", [np.zeros((3, 4)), np.zeros((1, 3, 4)), np.zeros((2, 3, 4)), np.array([[[-1., 0, 2], [0, 1, 3]]] * 2)])
 def test_should_colorize_and_clip_intensity_when_pseudocoloring_frames(stack):
     original = stack.copy()
     result = io.pseudocolor_frames(stack, cmap="turbo", vmin=0, vmax=1)

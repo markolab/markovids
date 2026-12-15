@@ -40,8 +40,6 @@ def test_should_only_cast_and_copy_when_spatial_filters_are_disabled():
     assert not np.shares_memory(result, frames)
 
 
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=NameError, reason='clean_frames uses scipy.signal without importing it')
 def test_should_filter_temporal_noise_when_temporal_prefilter_is_enabled():
     frames = np.full((5, 2, 2), 10, dtype=np.uint8)
     frames[2] = 200
@@ -148,8 +146,6 @@ def test_should_select_largest_contour_and_skip_empty_frame_when_computing_featu
 
 
 @pytest.mark.parametrize("intensity", [0, 50])
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=NameError, reason='get_frame_features does not import get_largest_cc; frame shape and empty components also need handling')
 def test_should_use_connected_components_when_feature_extraction_requests_them(intensity):
     frames = np.full((1, 5, 5), intensity, dtype=np.uint16)
     result, _ = moments.get_frame_features(frames, use_cc=True, mask_threshold=1, progress_bar=False)

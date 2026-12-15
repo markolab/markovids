@@ -130,16 +130,14 @@ def test_should_save_scalars_and_metadata_when_compute_callback_completes(monkey
     assert dump.call_args.args[0]["batch_size"] == 2
 
 
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason='compute-scalars Click options do not match its callback; scalar extraction backend is also absent')
-def test_should_report_unimplemented_scalar_extraction_without_creating_outputs(tmp_path):
+def test_should_report_missing_registration_inputs_without_creating_outputs(tmp_path):
     registration, calibration = tmp_path / "_registration" / "data.h5", tmp_path / "intrinsics.toml"
     registration.parent.mkdir()
     registration.touch()
     calibration.touch()
     result = CliRunner().invoke(cli.cli, ["compute-scalars", str(registration), "--intrinsics-file", str(calibration)])
     assert result.exit_code == 1
-    assert "scalar extraction is not implemented" in result.output
+    assert "pcls.toml" in result.output
     assert not (tmp_path / "_scalars").exists()
 
 
@@ -150,7 +148,7 @@ def crop_environment(monkeypatch, memory_h5, tmp_path):
     registration.touch()
     source = memory_h5.File({"frames": np.arange(5 * 4 * 4, dtype=np.uint16).reshape(5, 4, 4)})
     memory_h5.files[str(registration)] = source
-    scalars = pd.DataFrame({"x_mean_px": np.full(5, 2), "y_mean_px": np.full(5, 2), "orientation_rad": np.zeros(5), "orientation_rad_unwrap": np.zeros(5)})
+    scalars = pd.DataFrame({"x_mean_px": np.full(5, 2), "y_mean_px": np.full(5, 2), "orientation_rad": np.zeros(5), "orientation_rad_unwrap": np.full(5, np.pi)})
     monkeypatch.setattr(pd, "read_parquet", Mock(return_value=scalars))
     parquet = Mock()
     monkeypatch.setattr(pd.DataFrame, "to_parquet", parquet)
@@ -190,8 +188,6 @@ def test_should_crop_write_batches_and_apply_predicted_flips_when_crop_command_r
     assert env.parquet.call_count == int(flip)
 
 
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="crop-video computes flip-corrected orientations but discards them before saving scalars")
 def test_should_save_flip_corrected_orientation_when_flip_model_flips_frames(crop_environment):
     env = crop_environment
     original = env.scalars["orientation_rad"].to_numpy().copy()
@@ -210,10 +206,68 @@ def test_should_save_flip_corrected_orientation_when_flip_model_flips_frames(cro
     assert_allclose(env.scalars["orientation_rad_unwrap"].to_numpy(), np.unwrap(corrected, period=np.pi) + np.pi)
 
 
-@pytest.mark.known_bug
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason='crop-video overwrites its input HDF5 handle with the TOML stream and leaves it open')
 def test_should_close_input_handle_when_cropping_finishes(crop_environment):
     env = crop_environment
     result = CliRunner().invoke(cli.cli, ["crop-video", str(env.registration), "--crop-size", "4", "4"])
     assert result.exit_code == 0, result.output
     assert env.source.closed
+
+
+def test_compute_scalars_on_registered_depth_frames(tmp_path):
+    import h5py
+
+    registration_dir = tmp_path / "_registration"
+    registration_dir.mkdir()
+    path = registration_dir / "registered.h5"
+    frames = np.zeros((3, 8, 9), np.uint16)
+    frames[[0, 2], 2:5, 3:8] = 40
+    with h5py.File(path, "w") as source:
+        source["frames"] = frames
+        source["frame_id"] = [11, 14, 15]
+    (registration_dir / "pcls.toml").write_text('cameras = ["cam"]\n[floor_distances]\ncam = 400\n')
+    calibration = tmp_path / "intrinsics.toml"
+    calibration.write_text("[cam]\nCalibFocalLengthX=10\nCalibFocalLengthY=10\n"
+                           "CalibOpticalCenterX=0\nCalibOpticalCenterY=0\nk1=0\nk2=0\nk3=0\np1=0\np2=0\n")
+    (tmp_path / "cam.txt").write_text("frame_id\tsystem_timestamp\tdevice_timestamp\n"
+                                      "11\t10000000\t10000000\n14\t40000000\t40000000\n15\t50000000\t50000000\n")
+    result = CliRunner().invoke(cli.cli, ["compute-scalars", str(path), "--intrinsics-file",
+        str(calibration), "--batch-size", "2", "--scalar-tau", ".2", "--scalar-diff-tau", ".1"])
+    assert result.exit_code == 0, result.output
+    output = tmp_path / "_scalars"
+    data = pd.read_parquet(output / "scalars.parquet")
+    assert_array_equal(data.index, [11, 14, 15])
+    assert_allclose(data["timestamps"], [.01, .04, .05])
+    assert_allclose(data.loc[11, ["x_mean_px", "y_mean_px", "x_mean_mm", "y_mean_mm", "z_mean_mm"]],
+                    [5, 3, 45, 27, 10])
+    assert_allclose(data["orientation_rad_unwrap"], [np.pi, np.nan, np.pi], equal_nan=True)
+    assert data.loc[14].drop("timestamps").isna().all()
+    assert cli.toml.load(str(output / "scalars.toml"))["batch_size"] == 2
+
+
+def test_crop_closes_handles_and_preserves_scalars_on_batch_failure(crop_environment):
+    env = crop_environment
+    env.writer.write_frames.side_effect = IOError("preview failed")
+    result = CliRunner().invoke(cli.cli, ["crop-video", str(env.registration), "--crop-size", "4", "4"])
+    assert isinstance(result.exception, IOError)
+    assert env.source.closed
+    assert env.files[str(env.registration.parent.parent / "_crop" / "data.h5")].closed
+    env.writer.close.assert_called_once()
+    env.parquet.assert_not_called()
+
+
+def test_crop_preserves_other_scalars_and_applies_only_selected_flips(crop_environment):
+    env = crop_environment
+    env.scalars.index = [10, 20, 30, 40, 50]
+    env.scalars["timestamps"] = np.arange(5) * .01
+    # Flip the second frame of each full batch and leave the last frame alone.
+    session = env.ort.InferenceSession.return_value
+    session.run.side_effect = lambda _, inputs: [None, np.eye(2)[np.arange(len(inputs["frames"])) % 2]]
+    result = CliRunner().invoke(cli.cli, ["crop-video", str(env.registration), "--batch-size", "2",
+        "--crop-size", "4", "4", "--flip-model", str(env.model), "--flip-model-proba-smoothing", "1"])
+    assert result.exit_code == 0, result.output
+    assert pd.read_parquet.call_args.kwargs["columns"] is None
+    angles = np.array([0., np.pi, 0., np.pi, 0.])
+    assert_allclose(env.scalars["orientation_rad"], angles)
+    assert_allclose(env.scalars["orientation_rad_unwrap"], angles + np.pi)
+    assert_allclose(env.scalars["timestamps"], np.arange(5) * .01)
+    assert_array_equal(env.scalars.index, [10, 20, 30, 40, 50])

@@ -107,14 +107,6 @@ src/markovids/
 - **ML**: onnxruntime for flip detection models
 - **Optional**: vedo for 3D visualization, imageio[ffmpeg] for video encoding
 
-### Missing Implementation
-
-The `compute_scalars` function referenced in the CLI is not implemented. It should:
-- Process registration files to extract tracking features
-- Combine functionality from `depth/moments.py` for feature extraction
-- Output pandas DataFrame with centroid, orientation, and other scalar features
-- Handle batch processing of large video datasets
-
 ### Development Notes
 
 - Use `hampel()` filter for outlier detection in time series data

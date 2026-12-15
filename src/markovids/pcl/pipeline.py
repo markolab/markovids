@@ -248,7 +248,12 @@ def registration_pipeline(
             print(e)
             camera_loaded[camera] = False
             continue
-        bground = cv2.undistort(bground, intrinsic_matrix, distortion_coeff)
+        # Preserve the original nearest-even depth rounding across OpenCV versions.
+        if np.issubdtype(bground.dtype, np.integer):
+            warped = cv2.undistort(bground.astype(np.float64), intrinsic_matrix, distortion_coeff)
+            bground = np.rint(warped).astype(bground.dtype)
+        else:
+            bground = cv2.undistort(bground, intrinsic_matrix, distortion_coeff)
         bground_roi = depth.plane.get_floor(bground.astype("float"), dilations=0)
 
         kernel = cv2.getStructuringElement(

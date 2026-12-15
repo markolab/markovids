@@ -8,9 +8,11 @@ requires-python = ">=3.7"
 version = "0.0.1"
 description = "A package for processing 2d and 3d videos"
 dependencies = [
+	"click",
 	"opencv-python-headless",
 	"numpy",
 	"pandas",
+	"pyarrow",
 	"h5py",
 	"matplotlib",
 	"onnxruntime",
@@ -24,7 +26,6 @@ dependencies = [
 test = [
 	"pytest>=7",
 	"pytest-cov>=4",
-	"click",
 	"joblib",
 	"numba",
 	"scikit-learn",

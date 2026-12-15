@@ -147,9 +147,11 @@ class MP4WriterPreview:
             self.pipe.stdin.write(_tmp_frame.tobytes())
 
     def close(self):
-        self.pipe.stdin.close()
-        self.pipe.wait()
-        return None
+        if self.pipe is not None:
+            try:
+                self.pipe.stdin.close()
+            finally:
+                self.pipe.wait()
 
 
 class AviWriter:
@@ -277,18 +279,14 @@ class RawFileReader:
     def get_frames(self, frame_range=None):
         if self.file_object is None:
             self.open()
-        if frame_range is None:
-            # if frames is None load everything
-            seek_point = 0
-            read_points = self.nframes
-            dims = (self.nframes, self.frame_size[1], self.frame_size[0])
-        elif isinstance(frame_range, tuple):
-            # if it's a tuple, assume it's left_edge, right_edge, turn into range
-            use_range = frame_range
-            use_range[1] = min(use_range[1], self.nframes)
-            seek_point = use_range[0] * self.bytes_per_frame
-            read_points = use_range[1] * self.npixels
-            dims = ((use_range[1] - use_range[0]) + 1, self.frame_size[1], self.frame_size[0])
+        if frame_range is None or isinstance(frame_range, tuple):
+            # Tuple endpoints are inclusive and clipped to the available frames.
+            start, end = (0, self.nframes - 1) if frame_range is None else frame_range
+            start = min(max(0, start), self.nframes)
+            count = max(0, min(end, self.nframes - 1) - start + 1)
+            seek_point = start * self.bytes_per_frame
+            read_points = count * self.npixels
+            dims = (count, self.frame_size[1], self.frame_size[0])
         elif isinstance(frame_range, (int, np.integer)):
             seek_point = frame_range * self.bytes_per_frame
             read_points = self.npixels
@@ -1068,7 +1066,8 @@ def pseudocolor_frames(
     np.ndarray
         Colored images, shape (H, W, 3) or (N, H, W, 3), dtype=uint8 (BGR).
     """
-    if stack.ndim == 2:
+    single_image = stack.ndim == 2
+    if single_image:
         stack = stack[None, ...]  # add frame axis
 
     if not isinstance(cmap, int):
@@ -1091,7 +1090,7 @@ def pseudocolor_frames(
 
     # Apply colormap frame by frame
     colored = [cv2.applyColorMap(frame, use_cmap) for frame in norm]
-    return colored[0] if len(colored) == 1 else np.stack(colored, axis=0)[..., ::-1]
+    return colored[0] if single_image else np.stack(colored, axis=0)[..., ::-1]
 
 
 # def pseudocolor_frames(frames, vmin=0, vmax=100, cmap=plt.get_cmap("turbo")):

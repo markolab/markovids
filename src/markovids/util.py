@@ -73,6 +73,81 @@ def prev_even_number(x):
     return (np.floor(x / 2) * 2).astype("int")
 
 
+def compute_scalars(registration_file, intrinsics_file, batch_size=2000, z_range=(5, 1000)):
+    """Measure the largest foreground contour in each registered depth frame.
+
+    Return one row per stored frame ID, including empty frames. The height
+    thresholds use the raw depth units of the registration file.
+    """
+    from pathlib import Path
+
+    import cv2
+    import h5py
+    import pandas as pd
+    import toml
+    from markovids.depth.moments import im_moment_features
+    from markovids.pcl.io import project_world_coordinates
+    from markovids.vid.io import format_intrinsics, read_timestamps
+
+    if batch_size < 1 or z_range[0] >= z_range[1]:
+        raise ValueError("Expected a positive batch size and increasing z-range")
+    registration_dir = Path(registration_file).parent
+    session_dir = registration_dir.parent
+    registration = toml.load(str(registration_dir / "pcls.toml"))
+    intrinsics, _ = format_intrinsics(toml.load(str(intrinsics_file)))
+    # Registered images are projected using the first camera in the calibration.
+    camera = next(iter(intrinsics))
+    matrix = intrinsics[camera]
+    floor = float(registration["floor_distances"][camera])
+    z_scale = float(registration.get("z_scale", 4.0))
+
+    # Registration uses the capture IDs of its first timestamp stream.
+    clock = registration.get("timestamp_camera_primary") or registration["cameras"][0]
+    timestamps = read_timestamps(
+        session_dir / f"{clock}.txt", fill=True,
+        fill_kwargs={"use_timestamp_field": "system_timestamp"},
+    )["system_timestamp"]
+    columns = ["x_mean_mm", "y_mean_mm", "z_mean_mm", "x_mean_px", "y_mean_px",
+               "x_std_mm", "y_std_mm", "z_std_mm", "orientation_rad",
+               "axis_length_1_px", "axis_length_2_px"]
+    with h5py.File(registration_file, "r") as source:
+        frames = source["frames"]
+        frame_ids = source["frame_id"][()]
+        if frames.ndim != 3 or frame_ids.shape != (len(frames),):
+            raise ValueError("Expected a stack of depth frames with one frame_id per frame")
+        values = np.full((len(frames), len(columns)), np.nan, dtype="float32")
+        for start in range(0, len(frames), batch_size):
+            for i, frame in enumerate(frames[start:start + batch_size], start):
+                foreground = ((frame > z_range[0]) & (frame < z_range[1])).astype("uint8")
+                contours, _ = cv2.findContours(foreground, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                if not contours:
+                    continue
+                contour = max(contours, key=cv2.contourArea)
+                mask = np.zeros_like(foreground)
+                cv2.drawContours(mask, [contour], -1, 1, cv2.FILLED)
+                y, x = np.nonzero(mask & foreground)
+                xyz = project_world_coordinates(
+                    np.column_stack((x, y, frame[y, x])), z_scale=z_scale, floor_distance=floor,
+                    cx=matrix[0, 2], cy=matrix[1, 2], fx=matrix[0, 0], fy=matrix[1, 1],
+                )
+                moments = im_moment_features(contour)
+                values[i, :3] = xyz.mean(axis=0)
+                values[i, 3:5] = moments["centroid"]
+                values[i, 5:8] = xyz.std(axis=0)
+                values[i, 8] = moments["orientation"]
+                values[i, 9:] = moments["axis_length"]
+
+    result = pd.DataFrame(values, columns=columns, index=pd.Index(frame_ids, name="frame_id"))
+    angles = result["orientation_rad"].to_numpy(copy=True)
+    # Restart unwrapping after missing observations.
+    valid = np.flatnonzero(np.isfinite(angles))
+    for run in np.split(valid, np.flatnonzero(np.diff(valid) > 1) + 1):
+        angles[run] = np.unwrap(angles[run], period=np.pi) + np.pi
+    result["orientation_rad_unwrap"] = angles
+    result["timestamps"] = timestamps.loc[frame_ids].to_numpy()
+    return result
+
+
 def alternating_excitation_vid_preview(
     dat_paths: dict,
     ts_paths: dict,

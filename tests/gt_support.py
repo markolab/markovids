@@ -142,7 +142,9 @@ def keypoints_to_world(kp3d, bground, intrinsics, distortion):
     import cv2
     from markovids.pcl import io as pcl_io
 
-    background = cv2.undistort(bground, intrinsics, distortion).T / 4.0
+    # The stored integer-depth reference rounds interpolated samples to nearest even.
+    warped = cv2.undistort(bground.astype(np.float64), intrinsics, distortion)
+    background = np.rint(warped).T / 4.0
     points = kp3d.astype("float64").copy()
     xy = points[..., :2]
     valid = ~np.isnan(xy).any(axis=-1)
