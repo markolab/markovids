@@ -58,7 +58,7 @@ def squash_conf_dynamic(conf, cutoff_dict, default_cutoff=0.05, gamma=2):
 def savgol_filter_missing(x, window_length=7, poly_order=2):
     from scipy.signal import savgol_filter
     import pandas as pd
-    proc_x = x.to_numpy()
+    proc_x = x.to_numpy(copy=True)
     is_valid = np.isfinite(proc_x)
     proc_x[is_valid] = savgol_filter(proc_x[is_valid], window_length, poly_order)
     proc_x[~is_valid] = np.nan

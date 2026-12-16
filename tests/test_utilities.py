@@ -58,6 +58,13 @@ def test_should_preserve_missing_positions_and_index_when_smoothing_series():
     assert_allclose(result.dropna(), np.arange(7), atol=1e-12)
 
 
+def test_smoothing_does_not_modify_the_input_series():
+    series = pd.Series([0., 2, 1, np.nan, 3, 0, 1])
+    original = series.copy()
+    util.savgol_filter_missing(series, window_length=5, poly_order=1)
+    pd.testing.assert_series_equal(series, original)
+
+
 @pytest.mark.parametrize("replace", [True, False])
 def test_should_replace_or_remove_outliers_when_hampel_filtering_series(replace):
     series = pd.Series([0., 1, 0, 1, 100, 1, 0, 1, 0])
