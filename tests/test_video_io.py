@@ -235,6 +235,14 @@ def test_should_select_and_reorder_decoded_frames_when_avi_selection_varies(avi_
     assert "ffmpeg" in factory.call_args.args[0]
 
 
+@pytest.mark.parametrize("selection", [range(19, 20), [19], np.array([19])])
+def test_avi_preserves_single_frame_batches(avi_reader, selection):
+    reader, _, _ = avi_reader
+    frame = reader.get_frames(19)
+    assert frame.shape == (2, 3)
+    assert_array_equal(reader.get_frames(selection, fast_seek=True), frame[None])
+
+
 def test_should_return_none_when_decoder_reports_an_error(avi_reader):
     reader, factory, process = avi_reader
     factory.side_effect = None

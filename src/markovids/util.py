@@ -745,7 +745,7 @@ def sync_depth_videos(
         
         montage_frames = video_montage(
             [frame_batch[_cam][..., None] for _cam in use_vid_camera_order], ncols=2
-        ).squeeze()
+        ).squeeze(axis=-1)
 
         # montage_frames = apply_opencv_colormap_stack(montage_frames, **colormap_kwargs)
         mp4_writer.write_frames(

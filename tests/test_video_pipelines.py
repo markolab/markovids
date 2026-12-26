@@ -121,7 +121,9 @@ def test_should_subtract_background_save_depth_and_close_writers_when_synchroniz
         # Writers observe the same buffer later used for preview inpainting.
         assert_allclose(writer.write_frames.call_args_list[0].args[0][0, 0, 0], 22 + int(inpaint))
         writer.close.assert_called_once()
-    env.writers["/session/_proc/depth_preview.mp4"].close.assert_called_once()
+    preview = env.writers["/session/_proc/depth_preview.mp4"]
+    assert preview.write_frames.call_args.args[0].shape == (1, 4, 4 * len(cameras))
+    preview.close.assert_called_once()
     env.reader.close.assert_called()
     assert env.dump.call_count == 1
 

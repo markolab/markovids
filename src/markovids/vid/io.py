@@ -616,7 +616,7 @@ class AviReader:
             elif np.abs(np.diff(use_frame_range)).mean() >= 10:
                 dat = []
                 for _frame in use_frame_range:
-                    dat.append(self.get_frames(int(_frame)).squeeze())
+                    dat.append(self.get_frames(int(_frame)))
                 return np.array(dat)
             else:
                 list_order = np.argsort(np.argsort(use_frame_range))
@@ -709,7 +709,11 @@ class AviReader:
 
         dat = np.frombuffer(out, dtype=self.dtype).reshape(
             (n_out_frames, self.frame_size[1], self.frame_size[0], nchannels)
-        ).squeeze()
+        )
+        if nchannels == 1:
+            dat = dat[..., 0]
+        if isinstance(frame_range, int) and n_out_frames == 1:
+            return dat[0]
         if list_order is not None:
             dat = dat[list_order]
         return dat
